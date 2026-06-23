@@ -1,13 +1,12 @@
 // Package proxy mounts the npm, PyPI, and Go-module backends under path
-// prefixes behind a single HTTP server, plus /healthz and /status. The prefix
-// routing lets one host serve every ecosystem (one host /npm, /pypi, /go).
+// prefixes behind a single HTTP server, plus /healthz and an optional /status.
+// The prefix routing lets one host serve every ecosystem (one host /npm, /pypi,
+// /go).
 package proxy
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
-	"strings"
 )
 
 // Backend is anything that can serve a stripped sub-path (backend.NPM,
@@ -18,16 +17,15 @@ type Backend interface {
 
 // Server holds the routing mux and stats.
 type Server struct {
-	mux         *http.ServeMux
-	stats       *Stats
-	statusToken string
+	mux   *http.ServeMux
+	stats *Stats
 }
 
-// New wires the backends under /npm, /pypi and /go. statusToken, when non-empty,
-// gates /status behind a bearer token; when empty, /status is anonymous but
-// never reveals the build version (fingerprinting defense).
-func New(npm, pypi, gomod Backend, version, statusToken string) *Server {
-	s := &Server{mux: http.NewServeMux(), stats: NewStats(version), statusToken: statusToken}
+// New wires the backends under /npm, /pypi and /go. statusEnabled controls the
+// /status endpoint: it is unregistered (404) unless explicitly turned on, since
+// it exposes the build version and traffic counters to anyone who can reach it.
+func New(npm, pypi, gomod Backend, version string, statusEnabled bool) *Server {
+	s := &Server{mux: http.NewServeMux(), stats: NewStats(version)}
 
 	if npm != nil {
 		s.mux.Handle("/npm/", readOnly(http.StripPrefix("/npm", s.stats.wrap("npm", npm))))
@@ -44,7 +42,9 @@ func New(npm, pypi, gomod Backend, version, statusToken string) *Server {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})))
-	s.mux.Handle("/status", readOnly(http.HandlerFunc(s.handleStatus)))
+	if statusEnabled {
+		s.mux.Handle("/status", readOnly(http.HandlerFunc(s.handleStatus)))
+	}
 	// A bare GET / returns a short human hint rather than a 404.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -52,7 +52,7 @@ func New(npm, pypi, gomod Backend, version, statusToken string) *Server {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("cooldeps proxy — npm at /npm, pip at /pypi/simple, go modules at /go. See /status.\n"))
+		_, _ = w.Write([]byte("cooldeps proxy — npm at /npm, pip at /pypi/simple, go modules at /go.\n"))
 	})
 
 	return s
@@ -60,35 +60,11 @@ func New(npm, pypi, gomod Backend, version, statusToken string) *Server {
 
 func (s *Server) Handler() http.Handler { return s.mux }
 
-// handleStatus serves the per-backend counters. The build version is only
-// included for an authenticated caller: when no STATUS_TOKEN is configured the
-// version is withheld so an anonymous client cannot fingerprint the build; when
-// one is configured, a valid bearer token is required to read /status at all.
+// handleStatus serves the build version and per-backend request counters as
+// JSON. Only registered when status is enabled.
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	snap := s.stats.Snapshot()
-	if s.statusToken != "" {
-		if !bearerEquals(r, s.statusToken) {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-	} else {
-		snap.Version = "" // anonymous: don't leak the build version
-	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(snap)
-}
-
-// bearerEquals reports whether the request carries "Authorization: Bearer <token>"
-// matching want, compared in constant time.
-func bearerEquals(r *http.Request, want string) bool {
-	const prefix = "Bearer "
-	h := r.Header.Get("Authorization")
-	if !strings.HasPrefix(h, prefix) {
-		return false
-	}
-	got := strings.TrimSpace(h[len(prefix):])
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	_ = json.NewEncoder(w).Encode(s.stats.Snapshot())
 }
 
 // readOnly rejects mutating HTTP methods before they reach a registry backend.

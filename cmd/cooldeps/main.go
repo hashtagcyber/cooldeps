@@ -99,7 +99,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 
-	srv := proxy.New(npmBackend, pypiBackend, goBackend, version, cfg.StatusToken)
+	srv := proxy.New(npmBackend, pypiBackend, goBackend, version, cfg.StatusEnabled)
 	httpServer := &http.Server{
 		Addr:    cfg.Addr,
 		Handler: srv.Handler(),

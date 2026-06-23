@@ -65,7 +65,7 @@ func (s *Stats) wrap(name string, next http.Handler) http.Handler {
 
 // StatsSnapshot is the JSON shape of /status.
 type StatsSnapshot struct {
-	Version  string                     `json:"version,omitempty"`
+	Version  string                     `json:"version"`
 	Backends map[string]BackendSnapshot `json:"backends"`
 }
 

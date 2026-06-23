@@ -86,7 +86,8 @@ export GOPROXY=https://cooldeps.example.com/go,direct
 
 A blocked install fails with a readable reason (HTTP 403 body for npm; the
 version simply isn't offered for pip). Verify you're going through the proxy via
-the `X-Cooldeps-Cache` response header or the instance's `/status` endpoint.
+the `X-Cooldeps-Cache` response header (or the `/status` endpoint, if the
+operator has enabled it).
 
 ---
 
@@ -181,7 +182,7 @@ reasons accumulate. Overrides are evaluated first (block beats allow).
 | `CACHE_ARTIFACTS` | `true` | enable disk artifact cache |
 | `ARTIFACT_MAX_BYTES` | `40GiB` | LRU cap (accepts `GiB`/`MB`/raw bytes) |
 | `COOLDEPS_PUBLIC_URL` | _(derived from request)_ | base used to rewrite npm tarball URLs |
-| `STATUS_TOKEN` | _(unset)_ | if set, `/status` requires `Authorization: Bearer <token>`; if unset, `/status` is anonymous and omits the build version |
+| `STATUS_ENABLED` | `false` | expose the `/status` endpoint; off by default (returns 404) since it reveals the build version and traffic counters |
 | `VULN_TTL` | `6h` | OSV result cache TTL |
 | `FETCH_CONCURRENCY` | `8` | per-package fetch parallelism |
 | `LOG_LEVEL` | `info` | `debug`/`info`/`warn`/`error` |
@@ -194,7 +195,7 @@ reasons accumulate. Overrides are evaluated first (block beats allow).
 
 First-request-pays: once a version is evaluated, every later client gets the
 cached verdict + bytes for free. Verify a cache hit via the `X-Cooldeps-Cache`
-response header or `/status`.
+response header (or `/status`, when enabled).
 
 ### Endpoints
 
@@ -202,9 +203,9 @@ response header or `/status`.
 - `/pypi/…` — PyPI Simple gate
 - `/go/…`   — Go module (GOPROXY) gate
 - `/healthz` — liveness
-- `/status` — JSON request counters per backend. Anonymous by default (build
-  version withheld); set `STATUS_TOKEN` to require a bearer token and reveal the
-  version. Reachable only with `GET`/`HEAD`/`OPTIONS`.
+- `/status` — JSON request counters per backend + build version. **Disabled by
+  default** (404); set `STATUS_ENABLED=true` to expose it. `GET`/`HEAD`/`OPTIONS`
+  only.
 
 ---
 
