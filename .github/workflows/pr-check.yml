@@ -1,0 +1,63 @@
+name: PR check
+
+# Runs on every pull request: all tests must pass and total statement coverage
+# must stay at or above MIN_COVERAGE. Mark the "test" job below as a required
+# status check in branch protection (Settings → Branches) so a PR cannot merge
+# until it is green.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.26"
+  MIN_COVERAGE: "60"   # minimum total statement coverage, percent
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::these files are not gofmt-clean:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Test with coverage
+        run: go test ./... -race -covermode=atomic -coverprofile=coverage.out
+
+      - name: Enforce coverage threshold
+        run: |
+          total="$(go tool cover -func=coverage.out | awk '/^total:/ {gsub(/%/,"",$3); print $3}')"
+          echo "Total coverage: ${total}% (minimum ${MIN_COVERAGE}%)"
+          awk -v t="$total" -v min="$MIN_COVERAGE" 'BEGIN { exit (t+0 >= min+0) ? 0 : 1 }' || {
+            echo "::error::coverage ${total}% is below the required ${MIN_COVERAGE}%"
+            exit 1
+          }
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo "### Coverage"
+            echo ""
+            echo '```'
+            go tool cover -func=coverage.out | tail -1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

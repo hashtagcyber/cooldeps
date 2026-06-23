@@ -1,0 +1,34 @@
+# Cooldown gate policy (the MVP default from the design doc §4).
+# The running binary falls back to these exact values if no policy file is
+# loaded; this file is both the baked-in reference and the shape the deployment
+# ConfigMap (k8s/environments/dev/cooldown.yaml) mounts to customise.
+
+license:
+  # Versions whose license is outside `allow` (and not unknown) are blocked.
+  allow: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC]
+  block: [GPL-3.0, AGPL-3.0]
+  warnOnUnknown: true        # warn (don't block) when upstream reports no license
+
+releaseAge:
+  minDays: 14                # cooldown: reject versions newer than this
+  warnOnly: false            # true => warn instead of block
+  blockOnUnknown: false      # strict: block versions with no known release date
+
+cve:
+  maxSeverity: HIGH          # block when a vuln >= this band is present
+  warnOnly: false
+  fetchSeverity: true        # resolve CVSS/GHSA bands for packages with hits
+
+failOpen: false              # if deps.dev/OSV are unreachable, BLOCK (true => allow)
+
+# Overrides pin exact packages to a decision regardless of the checks above.
+# Use `allow` to let a freshly-published critical fix through the cooldown/CVE
+# gate (e.g. laps@1.0.1 shipped today with a security patch). Entries are
+# "ecosystem:name@version", "ecosystem:name", "name@version", or "name"
+# (a bare name matches every version of that package).
+overrides:
+  allow: []
+    # - "npm:laps@1.0.1"
+    # - "pypi:requests@2.32.0"
+  block: []
+    # - "npm:left-pad@1.0.0"   # incident response: kill a known-bad release
