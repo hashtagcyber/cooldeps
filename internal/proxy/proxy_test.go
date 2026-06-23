@@ -3,6 +3,7 @@ package proxy
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func (b *okBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func TestReadOnlyRejectsMutatingMethods(t *testing.T) {
 	npm := &okBackend{}
-	srv := New(npm, nil, nil, "test")
+	srv := New(npm, nil, nil, "test", "")
 	h := srv.Handler()
 
 	// GET is allowed and reaches the backend.
@@ -40,7 +41,7 @@ func TestReadOnlyRejectsMutatingMethods(t *testing.T) {
 }
 
 func TestHealthzAndStatus(t *testing.T) {
-	srv := New(&okBackend{}, nil, nil, "v1")
+	srv := New(&okBackend{}, nil, nil, "v1", "")
 	h := srv.Handler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -51,5 +52,46 @@ func TestHealthzAndStatus(t *testing.T) {
 	h.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/status", nil))
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("status: code=%d", rec2.Code)
+	}
+}
+
+// Without a configured token, /status is anonymous but must NOT leak the build
+// version (fingerprinting defense).
+func TestStatusAnonymousOmitsVersion(t *testing.T) {
+	h := New(&okBackend{}, nil, nil, "v1.2.3", "").Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: code=%d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "v1.2.3") || strings.Contains(rec.Body.String(), "\"version\"") {
+		t.Fatalf("anonymous /status must omit version, got %s", rec.Body.String())
+	}
+}
+
+// With a token configured, /status requires it; a valid token unlocks version.
+func TestStatusTokenGate(t *testing.T) {
+	h := New(&okBackend{}, nil, nil, "v9", "s3cr3t").Handler()
+
+	// No / wrong token => 401.
+	for _, auth := range []string{"", "Bearer nope", "s3cr3t"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/status", nil)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("auth=%q: want 401, got %d", auth, rec.Code)
+		}
+	}
+
+	// Correct bearer token => 200 with version present.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+	req.Header.Set("Authorization", "Bearer s3cr3t")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "v9") {
+		t.Fatalf("valid token: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

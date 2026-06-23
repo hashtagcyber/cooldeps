@@ -99,11 +99,17 @@ func run(cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 
-	srv := proxy.New(npmBackend, pypiBackend, goBackend, version)
+	srv := proxy.New(npmBackend, pypiBackend, goBackend, version, cfg.StatusToken)
 	httpServer := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           srv.Handler(),
+		Addr:    cfg.Addr,
+		Handler: srv.Handler(),
+		// Slow-loris / idle-connection hardening. WriteTimeout bounds only the
+		// cheap local endpoints; the streaming backends clear their write
+		// deadline (see proxy.Stats.wrap), so large downloads aren't capped.
 		ReadHeaderTimeout: 15 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	// Periodic vuln-cache housekeeping.

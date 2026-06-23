@@ -3,6 +3,7 @@ package proxy
 import (
 	"net/http"
 	"sync/atomic"
+	"time"
 )
 
 // Stats holds lightweight per-backend request counters surfaced at /status.
@@ -43,6 +44,11 @@ func (s *statusRecorder) WriteHeader(code int) {
 func (s *Stats) wrap(name string, next http.Handler) http.Handler {
 	bs := s.backends[name]
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Backend traffic is a streaming proxy: artifacts (and large packuments)
+		// can take far longer than the server's WriteTimeout, so clear the write
+		// deadline here. WriteTimeout then only bounds the cheap local endpoints
+		// (/status, /healthz, /). No-op where deadlines are unsupported (tests).
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
 		bs.Requests.Add(1)
 		next.ServeHTTP(rec, r)
@@ -59,7 +65,7 @@ func (s *Stats) wrap(name string, next http.Handler) http.Handler {
 
 // StatsSnapshot is the JSON shape of /status.
 type StatsSnapshot struct {
-	Version  string                     `json:"version"`
+	Version  string                     `json:"version,omitempty"`
 	Backends map[string]BackendSnapshot `json:"backends"`
 }
 

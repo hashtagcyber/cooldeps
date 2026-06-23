@@ -24,6 +24,8 @@ type Config struct {
 
 	PublicURL string // optional override for rewritten tarball URLs
 
+	StatusToken string // optional bearer token gating /status (empty => anonymous, version withheld)
+
 	VulnTTL          time.Duration
 	FetchConcurrency int
 
@@ -44,6 +46,7 @@ func Load() Config {
 		ArtifactDir:      envStr("ARTIFACT_DIR", ""),
 		ArtifactMaxBytes: envBytes("ARTIFACT_MAX_BYTES", 40<<30), // 40 GiB default
 		PublicURL:        envStr("COOLDEPS_PUBLIC_URL", ""),
+		StatusToken:      envStr("STATUS_TOKEN", ""),
 		VulnTTL:          envDur("VULN_TTL", 6*time.Hour),
 		FetchConcurrency: int(envInt("FETCH_CONCURRENCY", 8)),
 		LogLevel:         envStr("LOG_LEVEL", "info"),
