@@ -1,25 +1,44 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-// allKeys are every env var Load reads; tests clear them so a dirty ambient
-// environment can't leak into a "defaults" assertion.
-var allKeys = []string{
-	"ADDR", "NPM_UPSTREAM", "PYPI_UPSTREAM", "GO_UPSTREAM", "DATA_DIR",
-	"POLICY_PATH", "CACHE_ARTIFACTS", "ARTIFACT_DIR", "ARTIFACT_MAX_BYTES",
-	"COOLDEPS_PUBLIC_URL", "STATUS_ENABLED", "VULN_TTL", "META_NOTFOUND_REFRESH",
-	"META_TTL", "FETCH_CONCURRENCY", "LOG_LEVEL",
+// envKeys are the COOLDEPS_* overrides plus the config-path var; tests clear them
+// so a dirty ambient environment can't leak into assertions.
+var envKeys = []string{
+	ConfigPathEnv,
+	"COOLDEPS_SERVER_ADDR", "COOLDEPS_SERVER_STATUSENABLED", "COOLDEPS_SERVER_LOGLEVEL",
+	"COOLDEPS_SERVER_NPMUPSTREAM", "COOLDEPS_SERVER_PYPIUPSTREAM", "COOLDEPS_SERVER_GOUPSTREAM",
+	"COOLDEPS_SERVER_PUBLICURL",
+	"COOLDEPS_CACHE_DATADIR", "COOLDEPS_CACHE_ARTIFACTS", "COOLDEPS_CACHE_ARTIFACTDIR",
+	"COOLDEPS_CACHE_ARTIFACTMAXBYTES", "COOLDEPS_CACHE_VULNTTL", "COOLDEPS_CACHE_METATTL",
+	"COOLDEPS_CACHE_METANOTFOUNDREFRESH", "COOLDEPS_CACHE_FETCHCONCURRENCY",
+	"COOLDEPS_POLICY_FAILOPEN", "COOLDEPS_POLICY_LICENSE_WARNONUNKNOWN",
+	"COOLDEPS_POLICY_RELEASEAGE_MINDAYS", "COOLDEPS_POLICY_RELEASEAGE_WARNONLY",
+	"COOLDEPS_POLICY_RELEASEAGE_BLOCKONUNKNOWN", "COOLDEPS_POLICY_CVE_MAXSEVERITY",
+	"COOLDEPS_POLICY_CVE_WARNONLY", "COOLDEPS_POLICY_CVE_FETCHSEVERITY",
 }
 
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range allKeys {
+	for _, k := range envKeys {
 		t.Setenv(k, "")
 	}
+}
+
+// writeConfig writes a config file and points COOLDEPS_CONFIG at it.
+func writeConfig(t *testing.T, body string) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "cooldeps.yaml")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ConfigPathEnv, p)
 }
 
 func TestLoadDefaults(t *testing.T) {
@@ -28,48 +47,102 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load with clean env: %v", err)
 	}
-	if c.Addr != ":8080" || c.FetchConcurrency != 8 || c.VulnTTL != 6*time.Hour {
-		t.Fatalf("unexpected defaults: %+v", c)
+	if c.Server.Addr != ":8080" || c.Server.LogLevel != "info" {
+		t.Fatalf("server defaults: %+v", c.Server)
 	}
-	if !c.CacheArtifacts || c.ArtifactMaxBytes != 40<<30 {
-		t.Fatalf("artifact defaults: cache=%v max=%d", c.CacheArtifacts, c.ArtifactMaxBytes)
+	if !c.Cache.Artifacts || int64(c.Cache.ArtifactMaxBytes) != 40<<30 || c.Cache.FetchConcurrency != 8 {
+		t.Fatalf("cache defaults: %+v", c.Cache)
 	}
-	if c.ArtifactDir != "/data/artifacts" {
-		t.Fatalf("derived ArtifactDir = %q", c.ArtifactDir)
+	if c.Cache.VulnTTL.Std() != 6*time.Hour || c.Cache.MetaTTL.Std() != 0 || c.Cache.MetaNotFoundRefresh.Std() != 30*time.Minute {
+		t.Fatalf("cache ttl defaults: %+v", c.Cache)
 	}
-	if c.MetaNotFoundRefresh != 30*time.Minute || c.MetaTTL != 0 {
-		t.Fatalf("meta defaults: notFound=%s ttl=%s", c.MetaNotFoundRefresh, c.MetaTTL)
+	if c.Cache.ArtifactDir != "/data/artifacts" {
+		t.Fatalf("derived artifactDir = %q", c.Cache.ArtifactDir)
+	}
+	if c.Policy.ReleaseAge.MinDays != 14 || c.Policy.CVE.MaxSeverity != "HIGH" {
+		t.Fatalf("policy defaults not applied: %+v", c.Policy)
 	}
 }
 
-func TestLoadParsesValues(t *testing.T) {
+func TestLoadFile(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("ARTIFACT_MAX_BYTES", "512MB")
-	t.Setenv("FETCH_CONCURRENCY", "16")
-	t.Setenv("STATUS_ENABLED", "true")
-	t.Setenv("VULN_TTL", "30m")
+	writeConfig(t, `
+server:
+  addr: ":9000"
+  statusEnabled: true
+cache:
+  vulnTTL: 30m
+  metaTTL: 720h
+  artifactMaxBytes: 512MB
+policy:
+  releaseAge:
+    minDays: 7
+  cve:
+    maxSeverity: CRITICAL
+  license:
+    allow: [MIT]
+    block: []
+`)
 	c, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if c.ArtifactMaxBytes != 512*1000*1000 || c.FetchConcurrency != 16 || !c.StatusEnabled || c.VulnTTL != 30*time.Minute {
-		t.Fatalf("parsed wrong: %+v", c)
+	if c.Server.Addr != ":9000" || !c.Server.StatusEnabled {
+		t.Fatalf("server section: %+v", c.Server)
+	}
+	if c.Cache.VulnTTL.Std() != 30*time.Minute || c.Cache.MetaTTL.Std() != 720*time.Hour || int64(c.Cache.ArtifactMaxBytes) != 512*1000*1000 {
+		t.Fatalf("cache section: %+v", c.Cache)
+	}
+	if c.Policy.ReleaseAge.MinDays != 7 || c.Policy.CVE.MaxSeverity != "CRITICAL" {
+		t.Fatalf("policy section: %+v", c.Policy)
+	}
+	// A field absent from the file keeps its default (overlay, not replace).
+	if c.Cache.FetchConcurrency != 8 {
+		t.Fatalf("absent field should keep default, got %d", c.Cache.FetchConcurrency)
 	}
 }
 
-// A malformed value must surface as an error naming the key — not silently
-// fall back to the default.
-func TestLoadMalformedAggregates(t *testing.T) {
+func TestFileRejectsUnknownField(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("FETCH_CONCURRENCY", "abc")
-	t.Setenv("STATUS_ENABLED", "maybe")
-	t.Setenv("VULN_TTL", "6hours")
-	t.Setenv("ARTIFACT_MAX_BYTES", "lots")
+	writeConfig(t, "cache:\n  vulnTTLL: 30m\n")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected unknown-field error")
+	}
+}
+
+func TestEnvOverridesFile(t *testing.T) {
+	clearEnv(t)
+	writeConfig(t, "server:\n  addr: \":9000\"\ncache:\n  metaTTL: 1h\n")
+	t.Setenv("COOLDEPS_SERVER_ADDR", ":7777")
+	t.Setenv("COOLDEPS_CACHE_METATTL", "48h")
+	t.Setenv("COOLDEPS_POLICY_FAILOPEN", "true")
+	t.Setenv("COOLDEPS_POLICY_CVE_MAXSEVERITY", "LOW")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.Server.Addr != ":7777" {
+		t.Fatalf("env should override file addr, got %q", c.Server.Addr)
+	}
+	if c.Cache.MetaTTL.Std() != 48*time.Hour {
+		t.Fatalf("env should override file metaTTL, got %s", c.Cache.MetaTTL.Std())
+	}
+	if !c.Policy.FailOpen || c.Policy.CVE.MaxSeverity != "LOW" {
+		t.Fatalf("policy scalar env overrides not applied: %+v", c.Policy)
+	}
+}
+
+func TestMalformedEnvAggregates(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("COOLDEPS_CACHE_FETCHCONCURRENCY", "abc")
+	t.Setenv("COOLDEPS_CACHE_VULNTTL", "6hours")
+	t.Setenv("COOLDEPS_CACHE_ARTIFACTMAXBYTES", "lots")
+	t.Setenv("COOLDEPS_SERVER_STATUSENABLED", "maybe")
 	_, err := Load()
 	if err == nil {
-		t.Fatal("expected error for malformed env, got nil")
+		t.Fatal("expected error for malformed env")
 	}
-	for _, want := range []string{"FETCH_CONCURRENCY", "STATUS_ENABLED", "VULN_TTL", "ARTIFACT_MAX_BYTES"} {
+	for _, want := range []string{"FETCHCONCURRENCY", "VULNTTL", "ARTIFACTMAXBYTES", "STATUSENABLED"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error should name %s: %v", want, err)
 		}
@@ -77,31 +150,20 @@ func TestLoadMalformedAggregates(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	base := func() Config {
-		return Config{
-			Addr:             ":8080",
-			NPMUpstream:      "https://registry.npmjs.org",
-			PyPIUpstream:     "https://pypi.org",
-			GoUpstream:       "https://proxy.golang.org",
-			CacheArtifacts:   true,
-			ArtifactMaxBytes: 1 << 20,
-			VulnTTL:          time.Hour,
-			FetchConcurrency: 8,
-			LogLevel:         "info",
-		}
-	}
+	base := func() Config { return defaults() }
 	if err := base().Validate(); err != nil {
-		t.Fatalf("valid config rejected: %v", err)
+		t.Fatalf("defaults should be valid: %v", err)
 	}
 
 	cases := map[string]func(*Config){
-		"ADDR":               func(c *Config) { c.Addr = "not-an-addr" },
-		"NPM_UPSTREAM":       func(c *Config) { c.NPMUpstream = "ftp://x" },
-		"missing host":       func(c *Config) { c.PyPIUpstream = "https://" },
-		"FETCH_CONCURRENCY":  func(c *Config) { c.FetchConcurrency = 0 },
-		"ARTIFACT_MAX_BYTES": func(c *Config) { c.ArtifactMaxBytes = 0 },
-		"LOG_LEVEL":          func(c *Config) { c.LogLevel = "loud" },
-		"VULN_TTL":           func(c *Config) { c.VulnTTL = -time.Second },
+		"server.addr":            func(c *Config) { c.Server.Addr = "nope" },
+		"server.npmUpstream":     func(c *Config) { c.Server.NPMUpstream = "ftp://x" },
+		"missing host":           func(c *Config) { c.Server.PyPIUpstream = "https://" },
+		"server.logLevel":        func(c *Config) { c.Server.LogLevel = "loud" },
+		"cache.fetchConcurrency": func(c *Config) { c.Cache.FetchConcurrency = 0 },
+		"cache.artifactMaxBytes": func(c *Config) { c.Cache.ArtifactMaxBytes = 0 },
+		"cache.vulnTTL":          func(c *Config) { c.Cache.VulnTTL = Duration(-time.Second) },
+		"policy":                 func(c *Config) { c.Policy.CVE.MaxSeverity = "BOGUS" },
 	}
 	for name, mut := range cases {
 		c := base()
@@ -111,11 +173,11 @@ func TestValidate(t *testing.T) {
 		}
 	}
 
-	// Artifact size of 0 is fine when caching is disabled.
+	// Artifact size 0 is fine when the artifact cache is off.
 	c := base()
-	c.CacheArtifacts = false
-	c.ArtifactMaxBytes = 0
+	c.Cache.Artifacts = false
+	c.Cache.ArtifactMaxBytes = 0
 	if err := c.Validate(); err != nil {
-		t.Errorf("0 bytes with caching off should be valid: %v", err)
+		t.Errorf("0 bytes with cache off should be valid: %v", err)
 	}
 }

@@ -5,15 +5,14 @@ package policy
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/hashtagcyber/cooldeps/internal/model"
-	"gopkg.in/yaml.v3"
 )
 
-// Policy is the on-disk YAML model. See policy.default.yaml for the documented
-// shape. Zero values are filled by Default() / applyDefaults().
+// Policy is the `policy:` section of the cooldeps config (see
+// docs/config-schema.md). It is decoded by the config loader on top of
+// Default(); Validate() guards it.
 type Policy struct {
 	License    LicensePolicy    `yaml:"license"`
 	ReleaseAge ReleaseAgePolicy `yaml:"releaseAge"`
@@ -63,32 +62,6 @@ func Default() Policy {
 		FailOpen:   false,
 	}
 	return p
-}
-
-// Load reads a policy YAML file. A missing path returns Default(). Unknown
-// fields are rejected so typos surface at startup rather than silently weaken
-// the gate.
-func Load(path string) (Policy, error) {
-	if path == "" {
-		return Default(), nil
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return Default(), nil
-		}
-		return Policy{}, fmt.Errorf("read policy %s: %w", path, err)
-	}
-	p := Default()
-	dec := yaml.NewDecoder(strings.NewReader(string(b)))
-	dec.KnownFields(true)
-	if err := dec.Decode(&p); err != nil {
-		return Policy{}, fmt.Errorf("parse policy %s: %w", path, err)
-	}
-	if err := p.Validate(); err != nil {
-		return Policy{}, err
-	}
-	return p, nil
 }
 
 // Validate catches misconfigurations that would otherwise fail open silently.
