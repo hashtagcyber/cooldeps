@@ -88,7 +88,7 @@ func (b *GoMod) gateZip(w http.ResponseWriter, r *http.Request, module, version 
 		defer f.Close()
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		w.Header().Set("X-Cooldown-Cache", "hit")
+		w.Header().Set("X-Cooldeps-Cache", "hit")
 		http.ServeContent(w, r, "", time.Time{}, f)
 		return
 	}
@@ -113,7 +113,7 @@ func (b *GoMod) gateZip(w http.ResponseWriter, r *http.Request, module, version 
 	if cl := resp.Header.Get("Content-Length"); cl != "" {
 		w.Header().Set("Content-Length", cl)
 	}
-	w.Header().Set("X-Cooldown-Cache", "miss")
+	w.Header().Set("X-Cooldeps-Cache", "miss")
 	w.WriteHeader(http.StatusOK)
 
 	var dst io.Writer = w

@@ -26,7 +26,7 @@ type NPM struct {
 	artifacts  *cache.ArtifactCache
 	httpClient *http.Client
 	proxy      *httputil.ReverseProxy
-	publicURL  string // optional COOLDOWN_PUBLIC_URL override
+	publicURL  string // optional COOLDEPS_PUBLIC_URL override
 	log        *slog.Logger
 }
 
@@ -99,7 +99,7 @@ func (b *NPM) gateTarball(w http.ResponseWriter, r *http.Request, name, version 
 		defer f.Close()
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		w.Header().Set("X-Cooldown-Cache", "hit")
+		w.Header().Set("X-Cooldeps-Cache", "hit")
 		http.ServeContent(w, r, "", time.Time{}, f) // sets Content-Length, supports range
 		return
 	}
@@ -125,7 +125,7 @@ func (b *NPM) gateTarball(w http.ResponseWriter, r *http.Request, name, version 
 	if cl := resp.Header.Get("Content-Length"); cl != "" {
 		w.Header().Set("Content-Length", cl)
 	}
-	w.Header().Set("X-Cooldown-Cache", "miss")
+	w.Header().Set("X-Cooldeps-Cache", "miss")
 	w.WriteHeader(http.StatusOK)
 
 	var dst io.Writer = w

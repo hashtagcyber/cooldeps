@@ -22,11 +22,11 @@ type Gate interface {
 	EvaluateMany(ctx context.Context, eco model.Ecosystem, name string, versions []string) map[string]model.Verdict
 }
 
-// Verdict header names. The trust token (X-Cooldown-Trust) is reserved for the
+// Verdict header names. The trust token (X-Cooldeps-Trust) is reserved for the
 // post-MVP upstream-chaining design; the MVP only emits the verdict.
 const (
-	headerVerdict = "X-Cooldown-Verdict"
-	headerReasons = "X-Cooldown-Reasons"
+	headerVerdict = "X-Cooldeps-Verdict"
+	headerReasons = "X-Cooldeps-Reasons"
 )
 
 // blockBody is the JSON returned on a 403 so a developer sees why an install was
@@ -92,7 +92,7 @@ func (c *cacheTee) Write(p []byte) (int, error) {
 }
 
 // publicBase derives the externally-visible scheme://host used to rewrite npm
-// tarball URLs back through this proxy. The configured COOLDOWN_PUBLIC_URL is
+// tarball URLs back through this proxy. The configured COOLDEPS_PUBLIC_URL is
 // the robust source and should always be set in production; it wins outright.
 //
 // Without it we fall back to the request's own Host. We deliberately do NOT

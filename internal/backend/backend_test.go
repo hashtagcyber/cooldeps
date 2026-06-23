@@ -113,8 +113,8 @@ func TestNPMServesAndCachesAllowedTarball(t *testing.T) {
 	if rec.Code != 200 || rec.Body.String() != "GOOD-TARBALL" {
 		t.Fatalf("miss serve failed: %d %q", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("X-Cooldown-Cache") != "miss" {
-		t.Fatalf("expected miss header, got %q", rec.Header().Get("X-Cooldown-Cache"))
+	if rec.Header().Get("X-Cooldeps-Cache") != "miss" {
+		t.Fatalf("expected miss header, got %q", rec.Header().Get("X-Cooldeps-Cache"))
 	}
 
 	// Second fetch: cache hit, no upstream call.
@@ -123,8 +123,8 @@ func TestNPMServesAndCachesAllowedTarball(t *testing.T) {
 	if rec2.Body.String() != "GOOD-TARBALL" {
 		t.Fatalf("hit serve failed: %q", rec2.Body.String())
 	}
-	if rec2.Header().Get("X-Cooldown-Cache") != "hit" {
-		t.Fatalf("expected hit header, got %q", rec2.Header().Get("X-Cooldown-Cache"))
+	if rec2.Header().Get("X-Cooldeps-Cache") != "hit" {
+		t.Fatalf("expected hit header, got %q", rec2.Header().Get("X-Cooldeps-Cache"))
 	}
 	if upstreamHits != 1 {
 		t.Fatalf("expected exactly 1 upstream fetch, got %d", upstreamHits)
@@ -406,7 +406,7 @@ func TestGoServesAllowedZip(t *testing.T) {
 	if rec.Code != 200 || rec.Body.String() != "GOOD-ZIP" {
 		t.Fatalf("allowed zip serve failed: %d %q", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("X-Cooldown-Cache") != "miss" {
+	if rec.Header().Get("X-Cooldeps-Cache") != "miss" {
 		t.Fatalf("expected miss header")
 	}
 }

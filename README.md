@@ -86,7 +86,7 @@ export GOPROXY=https://cooldeps.example.com/go,direct
 
 A blocked install fails with a readable reason (HTTP 403 body for npm; the
 version simply isn't offered for pip). Verify you're going through the proxy via
-the `X-Cooldown-Cache` response header or the instance's `/status` endpoint.
+the `X-Cooldeps-Cache` response header or the instance's `/status` endpoint.
 
 ---
 
@@ -180,7 +180,7 @@ reasons accumulate. Overrides are evaluated first (block beats allow).
 | `POLICY_PATH` | _(unset → built-in defaults)_ | policy YAML path |
 | `CACHE_ARTIFACTS` | `true` | enable disk artifact cache |
 | `ARTIFACT_MAX_BYTES` | `40GiB` | LRU cap (accepts `GiB`/`MB`/raw bytes) |
-| `COOLDOWN_PUBLIC_URL` | _(derived from request)_ | base used to rewrite npm tarball URLs |
+| `COOLDEPS_PUBLIC_URL` | _(derived from request)_ | base used to rewrite npm tarball URLs |
 | `VULN_TTL` | `6h` | OSV result cache TTL |
 | `FETCH_CONCURRENCY` | `8` | per-package fetch parallelism |
 | `LOG_LEVEL` | `info` | `debug`/`info`/`warn`/`error` |
@@ -192,7 +192,7 @@ reasons accumulate. Overrides are evaluated first (block beats allow).
 - **Artifacts** — on disk, sharded by URL hash, **LRU-capped** (evicts at 80% → 70%).
 
 First-request-pays: once a version is evaluated, every later client gets the
-cached verdict + bytes for free. Verify a cache hit via the `X-Cooldown-Cache`
+cached verdict + bytes for free. Verify a cache hit via the `X-Cooldeps-Cache`
 response header or `/status`.
 
 ### Endpoints

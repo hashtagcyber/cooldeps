@@ -43,7 +43,7 @@ func Load() Config {
 		CacheArtifacts:   envBool("CACHE_ARTIFACTS", true),
 		ArtifactDir:      envStr("ARTIFACT_DIR", ""),
 		ArtifactMaxBytes: envBytes("ARTIFACT_MAX_BYTES", 40<<30), // 40 GiB default
-		PublicURL:        envStr("COOLDOWN_PUBLIC_URL", ""),
+		PublicURL:        envStr("COOLDEPS_PUBLIC_URL", ""),
 		VulnTTL:          envDur("VULN_TTL", 6*time.Hour),
 		FetchConcurrency: int(envInt("FETCH_CONCURRENCY", 8)),
 		LogLevel:         envStr("LOG_LEVEL", "info"),
@@ -63,7 +63,7 @@ func Load() Config {
 
 // DBPath returns the bbolt database path inside the data dir.
 func (c Config) DBPath() string {
-	return strings.TrimRight(c.DataDir, "/") + "/cooldown.db"
+	return strings.TrimRight(c.DataDir, "/") + "/cooldeps.db"
 }
 
 func envStr(k, def string) string {
