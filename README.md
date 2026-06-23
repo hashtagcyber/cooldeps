@@ -195,6 +195,12 @@ bad `ADDR`, `FETCH_CONCURRENCY < 1`) makes the process **log every problem and
 exit non-zero** rather than silently falling back to a default — the same
 fail-loud posture as the policy loader.
 
+> **Porting to another language?** [`docs/config-schema.md`](docs/config-schema.md)
+> is the normative, language-agnostic spec for both the env config and
+> `policy.yaml` (types, value grammars, validation, decision & freshness
+> semantics, a conformance checklist, and a JSON Schema) so another
+> implementation can be bit-for-bit compatible.
+
 ### Caching (three tiers)
 
 - **Metadata** (release date, license) — kept forever by default (a published
