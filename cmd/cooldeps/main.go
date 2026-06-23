@@ -84,6 +84,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 	engine := policy.NewEngine(pol)
 	evaluator := eval.New(engine, depsClient, osvClient, db, eval.Config{
 		VulnTTL:          cfg.VulnTTL,
+		NotFoundRefresh:  cfg.MetaNotFoundRefresh,
+		MetaTTL:          cfg.MetaTTL,
 		FetchConcurrency: cfg.FetchConcurrency,
 	})
 

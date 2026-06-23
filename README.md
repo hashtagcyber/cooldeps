@@ -183,7 +183,9 @@ reasons accumulate. Overrides are evaluated first (block beats allow).
 | `ARTIFACT_MAX_BYTES` | `40GiB` | LRU cap (accepts `GiB`/`MB`/raw bytes) |
 | `COOLDEPS_PUBLIC_URL` | _(derived from request)_ | base used to rewrite npm tarball URLs |
 | `STATUS_ENABLED` | `false` | expose the `/status` endpoint; off by default (returns 404) since it reveals the build version and traffic counters |
-| `VULN_TTL` | `6h` | OSV result cache TTL |
+| `VULN_TTL` | `6h` | OSV/CVE result cache TTL — how long before re-querying for new vulns |
+| `META_NOTFOUND_REFRESH` | `30m` | for a version deps.dev doesn't know yet (just-published / pseudo-version), how long before re-checking for a release date |
+| `META_TTL` | `0` (forever) | re-fetch *found* metadata after this to pick up a license correction; `0` keeps it forever (the publish date is immutable, so this only matters for license drift). A failed refresh serves the stale row rather than blocking |
 | `FETCH_CONCURRENCY` | `8` | per-package fetch parallelism |
 | `LOG_LEVEL` | `info` | `debug`/`info`/`warn`/`error` |
 
@@ -195,8 +197,12 @@ fail-loud posture as the policy loader.
 
 ### Caching (three tiers)
 
-- **Metadata** (release date, license) — immutable per version, kept forever.
-- **Vuln results** — `~6h` TTL so new CVEs are picked up.
+- **Metadata** (release date, license) — kept forever by default (a published
+  version's release date never changes; the cooldown verdict is recomputed each
+  request from `now`, so a version "ages in" with no re-fetch). A version
+  deps.dev doesn't know yet is re-checked every `META_NOTFOUND_REFRESH`; set
+  `META_TTL` to also refresh found rows for license drift.
+- **Vuln results** — `VULN_TTL` (default `~6h`) so new CVEs are picked up.
 - **Artifacts** — on disk, sharded by URL hash, **LRU-capped** (evicts at 80% → 70%).
 
 First-request-pays: once a version is evaluated, every later client gets the

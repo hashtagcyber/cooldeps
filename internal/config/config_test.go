@@ -11,8 +11,8 @@ import (
 var allKeys = []string{
 	"ADDR", "NPM_UPSTREAM", "PYPI_UPSTREAM", "GO_UPSTREAM", "DATA_DIR",
 	"POLICY_PATH", "CACHE_ARTIFACTS", "ARTIFACT_DIR", "ARTIFACT_MAX_BYTES",
-	"COOLDEPS_PUBLIC_URL", "STATUS_ENABLED", "VULN_TTL", "FETCH_CONCURRENCY",
-	"LOG_LEVEL",
+	"COOLDEPS_PUBLIC_URL", "STATUS_ENABLED", "VULN_TTL", "META_NOTFOUND_REFRESH",
+	"META_TTL", "FETCH_CONCURRENCY", "LOG_LEVEL",
 }
 
 func clearEnv(t *testing.T) {
@@ -36,6 +36,9 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if c.ArtifactDir != "/data/artifacts" {
 		t.Fatalf("derived ArtifactDir = %q", c.ArtifactDir)
+	}
+	if c.MetaNotFoundRefresh != 30*time.Minute || c.MetaTTL != 0 {
+		t.Fatalf("meta defaults: notFound=%s ttl=%s", c.MetaNotFoundRefresh, c.MetaTTL)
 	}
 }
 

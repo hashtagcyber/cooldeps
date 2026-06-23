@@ -2,6 +2,7 @@ package eval
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -70,12 +71,17 @@ func (f *fakeVuln) GetSeverity(_ context.Context, id string) (model.Severity, er
 
 func newEval(t *testing.T, p policy.Policy, m metaProvider, v vulnProvider) *Evaluator {
 	t.Helper()
+	return newEvalCfg(t, p, m, v, Config{Now: func() time.Time { return now }})
+}
+
+func newEvalCfg(t *testing.T, p policy.Policy, m metaProvider, v vulnProvider, cfg Config) *Evaluator {
+	t.Helper()
 	db, err := cache.OpenDB(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return New(policy.NewEngine(p), m, v, db, Config{Now: func() time.Time { return now }})
+	return New(policy.NewEngine(p), m, v, db, cfg)
 }
 
 func aged(days float64, lic string) model.VersionMeta {
@@ -218,5 +224,57 @@ func TestVulnSeverityMemoisedAcrossVersions(t *testing.T) {
 	e.EvaluateMany(context.Background(), model.NPM, "pkg", []string{"1.0.0", "2.0.0"})
 	if got := atomic.LoadInt32(&v.sevCalls); got != 1 {
 		t.Fatalf("severity should be memoised per advisory id, got %d calls", got)
+	}
+}
+
+// With MetaTTL=0 (default), a found row is cached forever — no refetch even far
+// in the future.
+func TestMetaTTLZeroCachesFoundForever(t *testing.T) {
+	clock := now
+	m := &fakeMeta{results: map[string]model.VersionMeta{"1.0.0": aged(30, "MIT")}, found: map[string]bool{"1.0.0": true}}
+	e := newEvalCfg(t, policy.Default(), m, &fakeVuln{}, Config{Now: func() time.Time { return clock }, MetaTTL: 0})
+
+	e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0")
+	clock = now.Add(1000 * time.Hour)
+	e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0")
+	if got := atomic.LoadInt32(&m.calls); got != 1 {
+		t.Fatalf("MetaTTL=0 should cache found metadata forever, got %d calls", got)
+	}
+}
+
+// With MetaTTL set, a found row is reused within the TTL and re-fetched past it.
+func TestMetaTTLRefetchesPastWindow(t *testing.T) {
+	clock := now
+	m := &fakeMeta{results: map[string]model.VersionMeta{"1.0.0": aged(30, "MIT")}, found: map[string]bool{"1.0.0": true}}
+	e := newEvalCfg(t, policy.Default(), m, &fakeVuln{}, Config{Now: func() time.Time { return clock }, MetaTTL: 24 * time.Hour})
+
+	e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0")
+	clock = now.Add(12 * time.Hour) // within TTL
+	e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0")
+	if got := atomic.LoadInt32(&m.calls); got != 1 {
+		t.Fatalf("within MetaTTL should reuse cache, got %d calls", got)
+	}
+	clock = now.Add(25 * time.Hour) // past TTL
+	e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0")
+	if got := atomic.LoadInt32(&m.calls); got != 2 {
+		t.Fatalf("past MetaTTL should refetch once, got %d calls", got)
+	}
+}
+
+// If a MetaTTL refresh fails (deps.dev down), serve the stale found row rather
+// than degrade — the publish date can't have changed.
+func TestMetaTTLOutageServesStale(t *testing.T) {
+	clock := now
+	m := &fakeMeta{results: map[string]model.VersionMeta{"1.0.0": aged(30, "MIT")}, found: map[string]bool{"1.0.0": true}}
+	e := newEvalCfg(t, policy.Default(), m, &fakeVuln{}, Config{Now: func() time.Time { return clock }, MetaTTL: time.Hour})
+
+	if got := e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0"); got.Decision != model.Allow {
+		t.Fatalf("warm: expected allow, got %s", got.Decision)
+	}
+	clock = now.Add(2 * time.Hour) // past TTL
+	m.err = errors.New("deps.dev unreachable")
+	got := e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0")
+	if got.Decision != model.Allow {
+		t.Fatalf("outage past MetaTTL should serve stale found meta (allow), got %s (%+v)", got.Decision, got.Reasons)
 	}
 }

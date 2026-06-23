@@ -33,8 +33,10 @@ type Config struct {
 
 	StatusEnabled bool // expose the /status endpoint (off by default => 404)
 
-	VulnTTL          time.Duration
-	FetchConcurrency int
+	VulnTTL             time.Duration
+	MetaNotFoundRefresh time.Duration // re-query deps.dev for a cached "unknown age" version after this
+	MetaTTL             time.Duration // re-fetch found metadata (license drift) after this; 0 => never
+	FetchConcurrency    int
 
 	LogLevel string
 }
@@ -47,20 +49,22 @@ type Config struct {
 func Load() (Config, error) {
 	l := &loader{}
 	c := Config{
-		Addr:             envStr("ADDR", ":8080"),
-		NPMUpstream:      envStr("NPM_UPSTREAM", "https://registry.npmjs.org"),
-		PyPIUpstream:     envStr("PYPI_UPSTREAM", "https://pypi.org"),
-		GoUpstream:       envStr("GO_UPSTREAM", "https://proxy.golang.org"),
-		DataDir:          envStr("DATA_DIR", "/data"),
-		PolicyPath:       envStr("POLICY_PATH", ""),
-		CacheArtifacts:   l.boolean("CACHE_ARTIFACTS", true),
-		ArtifactDir:      envStr("ARTIFACT_DIR", ""),
-		ArtifactMaxBytes: l.bytes("ARTIFACT_MAX_BYTES", 40<<30), // 40 GiB default
-		PublicURL:        envStr("COOLDEPS_PUBLIC_URL", ""),
-		StatusEnabled:    l.boolean("STATUS_ENABLED", false),
-		VulnTTL:          l.duration("VULN_TTL", 6*time.Hour),
-		FetchConcurrency: int(l.integer("FETCH_CONCURRENCY", 8)),
-		LogLevel:         envStr("LOG_LEVEL", "info"),
+		Addr:                envStr("ADDR", ":8080"),
+		NPMUpstream:         envStr("NPM_UPSTREAM", "https://registry.npmjs.org"),
+		PyPIUpstream:        envStr("PYPI_UPSTREAM", "https://pypi.org"),
+		GoUpstream:          envStr("GO_UPSTREAM", "https://proxy.golang.org"),
+		DataDir:             envStr("DATA_DIR", "/data"),
+		PolicyPath:          envStr("POLICY_PATH", ""),
+		CacheArtifacts:      l.boolean("CACHE_ARTIFACTS", true),
+		ArtifactDir:         envStr("ARTIFACT_DIR", ""),
+		ArtifactMaxBytes:    l.bytes("ARTIFACT_MAX_BYTES", 40<<30), // 40 GiB default
+		PublicURL:           envStr("COOLDEPS_PUBLIC_URL", ""),
+		StatusEnabled:       l.boolean("STATUS_ENABLED", false),
+		VulnTTL:             l.duration("VULN_TTL", 6*time.Hour),
+		MetaNotFoundRefresh: l.duration("META_NOTFOUND_REFRESH", 30*time.Minute),
+		MetaTTL:             l.duration("META_TTL", 0), // 0 => found metadata kept forever
+		FetchConcurrency:    int(l.integer("FETCH_CONCURRENCY", 8)),
+		LogLevel:            envStr("LOG_LEVEL", "info"),
 	}
 	if c.ArtifactDir == "" {
 		c.ArtifactDir = strings.TrimRight(c.DataDir, "/") + "/artifacts"
@@ -115,6 +119,12 @@ func (c Config) Validate() error {
 	}
 	if c.VulnTTL < 0 {
 		errs = append(errs, fmt.Errorf("VULN_TTL must be >= 0, got %s", c.VulnTTL))
+	}
+	if c.MetaNotFoundRefresh < 0 {
+		errs = append(errs, fmt.Errorf("META_NOTFOUND_REFRESH must be >= 0, got %s", c.MetaNotFoundRefresh))
+	}
+	if c.MetaTTL < 0 {
+		errs = append(errs, fmt.Errorf("META_TTL must be >= 0, got %s", c.MetaTTL))
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":
