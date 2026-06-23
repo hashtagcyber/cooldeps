@@ -1,0 +1,2 @@
+# cooldeps
+Cooldown dependency proxy
