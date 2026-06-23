@@ -29,8 +29,12 @@ import (
 var version = "dev"
 
 func main() {
-	cfg := config.Load()
-	log := newLogger(cfg.LogLevel)
+	cfg, err := config.Load()
+	log := newLogger(cfg.Server.LogLevel)
+	if err != nil {
+		log.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
 
 	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "err", err)
@@ -39,16 +43,12 @@ func main() {
 }
 
 func run(cfg config.Config, log *slog.Logger) error {
-	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
+	if err := os.MkdirAll(cfg.Cache.DataDir, 0o755); err != nil {
 		return err
 	}
 
-	pol, err := policy.Load(cfg.PolicyPath)
-	if err != nil {
-		return err
-	}
+	pol := cfg.Policy
 	log.Info("policy loaded",
-		"source", policySource(cfg.PolicyPath),
 		"cooldownDays", pol.ReleaseAge.MinDays,
 		"maxSeverity", pol.CVE.MaxSeverity,
 		"failOpen", pol.FailOpen,
@@ -61,15 +61,15 @@ func run(cfg config.Config, log *slog.Logger) error {
 	}
 	defer db.Close()
 
-	maxBytes := cfg.ArtifactMaxBytes
-	if !cfg.CacheArtifacts {
+	maxBytes := int64(cfg.Cache.ArtifactMaxBytes)
+	if !cfg.Cache.Artifacts {
 		maxBytes = 0
 	}
-	artifacts, err := cache.NewArtifactCache(cfg.ArtifactDir, maxBytes)
+	artifacts, err := cache.NewArtifactCache(cfg.Cache.ArtifactDir, maxBytes)
 	if err != nil {
 		return err
 	}
-	log.Info("artifact cache", "enabled", artifacts.Enabled(), "dir", cfg.ArtifactDir,
+	log.Info("artifact cache", "enabled", artifacts.Enabled(), "dir", cfg.Cache.ArtifactDir,
 		"maxBytes", maxBytes, "currentBytes", artifacts.Bytes())
 
 	ua := "cooldeps-proxy/" + version + " (+https://github.com/hashtagcyber/cooldeps)"
@@ -79,29 +79,31 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	engine := policy.NewEngine(pol)
 	evaluator := eval.New(engine, depsClient, osvClient, db, eval.Config{
-		VulnTTL:          cfg.VulnTTL,
-		FetchConcurrency: cfg.FetchConcurrency,
+		VulnTTL:          cfg.Cache.VulnTTL.Std(),
+		NotFoundRefresh:  cfg.Cache.MetaNotFoundRefresh.Std(),
+		MetaTTL:          cfg.Cache.MetaTTL.Std(),
+		FetchConcurrency: cfg.Cache.FetchConcurrency,
 	})
 
 	// Dedicated client for artifact streaming (longer timeout than metadata).
 	artifactHTTP := &http.Client{Timeout: 5 * time.Minute}
 
-	npmBackend, err := backend.NewNPM(cfg.NPMUpstream, evaluator, artifacts, artifactHTTP, cfg.PublicURL, log)
+	npmBackend, err := backend.NewNPM(cfg.Server.NPMUpstream, evaluator, artifacts, artifactHTTP, cfg.Server.PublicURL, log)
 	if err != nil {
 		return err
 	}
-	pypiBackend, err := backend.NewPyPI(cfg.PyPIUpstream, evaluator, log)
+	pypiBackend, err := backend.NewPyPI(cfg.Server.PyPIUpstream, evaluator, log)
 	if err != nil {
 		return err
 	}
-	goBackend, err := backend.NewGoMod(cfg.GoUpstream, evaluator, artifacts, artifactHTTP, log)
+	goBackend, err := backend.NewGoMod(cfg.Server.GoUpstream, evaluator, artifacts, artifactHTTP, log)
 	if err != nil {
 		return err
 	}
 
-	srv := proxy.New(npmBackend, pypiBackend, goBackend, version, cfg.StatusEnabled)
+	srv := proxy.New(npmBackend, pypiBackend, goBackend, version, cfg.Server.StatusEnabled)
 	httpServer := &http.Server{
-		Addr:    cfg.Addr,
+		Addr:    cfg.Server.Addr,
 		Handler: srv.Handler(),
 		// Slow-loris / idle-connection hardening. WriteTimeout bounds only the
 		// cheap local endpoints; the streaming backends clear their write
@@ -118,7 +120,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("listening", "addr", cfg.Addr, "npmUpstream", cfg.NPMUpstream, "pypiUpstream", cfg.PyPIUpstream, "goUpstream", cfg.GoUpstream, "version", version)
+		log.Info("listening", "addr", cfg.Server.Addr, "npmUpstream", cfg.Server.NPMUpstream, "pypiUpstream", cfg.Server.PyPIUpstream, "goUpstream", cfg.Server.GoUpstream, "version", version)
 		errCh <- httpServer.ListenAndServe()
 	}()
 
@@ -165,11 +167,4 @@ func newLogger(level string) *slog.Logger {
 		lvl = slog.LevelError
 	}
 	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
-}
-
-func policySource(path string) string {
-	if path == "" {
-		return "built-in defaults"
-	}
-	return path
 }

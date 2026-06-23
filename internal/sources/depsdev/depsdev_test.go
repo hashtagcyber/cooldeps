@@ -12,7 +12,7 @@ import (
 )
 
 func testClient(srv *httptest.Server) *Client {
-	h := httpx.New("cooldown-test")
+	h := httpx.New("cooldeps-test")
 	h.BaseDelay = 0
 	return New(h, srv.URL)
 }

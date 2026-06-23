@@ -17,12 +17,14 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/cooldeps /usr/local/bin/cooldeps
-# A reference default policy is baked in; a deployment can mount an editable
-# policy file over POLICY_PATH to customise the cooldown window / overrides.
-COPY policy.default.yaml /etc/cooldeps/policy.default.yaml
+# A reference config is baked in for documentation; a deployment mounts its own
+# file and points COOLDEPS_CONFIG at it (env vars can override any field).
+COPY cooldeps.example.yaml /etc/cooldeps/cooldeps.example.yaml
 
-ENV DATA_DIR=/data \
-    ADDR=:8080
+# Defaults (:8080, /data) are baked into the binary; these mirror them
+# explicitly using the COOLDEPS_<SECTION>_<FIELD> override convention.
+ENV COOLDEPS_CACHE_DATADIR=/data \
+    COOLDEPS_SERVER_ADDR=:8080
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/cooldeps"]

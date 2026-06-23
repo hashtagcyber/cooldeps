@@ -1,7 +1,6 @@
 // Package proxy mounts the npm, PyPI, and Go-module backends under path
 // prefixes behind a single HTTP server, plus /healthz and an optional /status.
-// The prefix routing lets one host serve every ecosystem (one host /npm, /pypi,
-// /go).
+// The prefix routing lets one host serve every ecosystem under /npm, /pypi, /go.
 package proxy
 
 import (

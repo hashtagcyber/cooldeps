@@ -103,13 +103,14 @@ its cache on local disk).
 docker run -d --name cooldeps \
   -p 8080:8080 \
   -v cooldeps-data:/data \
-  -v "$PWD/policy.yaml:/etc/cooldeps/policy.yaml:ro" \
-  -e POLICY_PATH=/etc/cooldeps/policy.yaml \
+  -v "$PWD/cooldeps.yaml:/etc/cooldeps/cooldeps.yaml:ro" \
+  -e COOLDEPS_CONFIG=/etc/cooldeps/cooldeps.yaml \
   ghcr.io/hashtagcyber/cooldeps:latest
 ```
 
 Images are published to `ghcr.io/hashtagcyber/cooldeps` (multi-arch
-amd64+arm64). Omit the policy mount to run with the built-in default policy.
+amd64+arm64). Omit the config mount to run on built-in defaults. See
+[`cooldeps.example.yaml`](cooldeps.example.yaml) for a fully-commented config.
 
 ### Binary
 
@@ -117,7 +118,7 @@ amd64+arm64). Omit the policy mount to run with the built-in default policy.
 # download a release artifact from the GitHub Releases page, or build it:
 CGO_ENABLED=0 go build -o cooldeps ./cmd/cooldeps
 
-POLICY_PATH=./policy.yaml DATA_DIR=./data ./cooldeps
+COOLDEPS_CONFIG=./cooldeps.yaml ./cooldeps
 ```
 
 Now point clients at `http://<this-host>:8080` using **use case 1** above.
@@ -146,51 +147,72 @@ Now point clients at `http://<this-host>:8080` using **use case 1** above.
 | **Cooldown** — reject versions younger than `minDays` | deps.dev publish date | block (the headline supply-chain defense) |
 | **License** — allow/block lists, SPDX-expression aware | deps.dev licenses | block off-list, warn on unknown |
 | **CVE** — block when a vuln ≥ `maxSeverity` is present | OSV.dev + CVSS scoring | block (unscored vulns fail-safe) |
-| **Overrides** — pin an exact `pkg@version` to allow/block | policy YAML | bypass/force the gate |
+| **Overrides** — pin an exact `pkg@version` to allow/block | `policy.overrides` | bypass/force the gate |
 
-The **overrides.allow** list is the escape hatch for *"a critical fix shipped
-today, let it through the cooldown window"* — e.g. `npm:laps@1.0.1`.
+The **policy.overrides.allow** list is the escape hatch for *"a critical fix
+shipped today, let it through the cooldown window"* — e.g. `npm:laps@1.0.1`.
 
-### Policy
+### Configuration
 
-Provide a policy YAML via `POLICY_PATH`. Shape (defaults shown — also the
-baked-in fallback, `policy.default.yaml`):
+All configuration lives in **one YAML file** with three sections — `server`,
+`cache`, and `policy` — pointed at by the `COOLDEPS_CONFIG` env var. Every key is
+optional and falls back to a built-in default;
+[`cooldeps.example.yaml`](cooldeps.example.yaml) documents the whole thing.
 
 ```yaml
-license:   { allow: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC], block: [GPL-3.0, AGPL-3.0], warnOnUnknown: true }
-releaseAge:{ minDays: 14, warnOnly: false, blockOnUnknown: false }
-cve:       { maxSeverity: HIGH, warnOnly: false, fetchSeverity: true }
-failOpen:  false      # if deps.dev/OSV are unreachable, BLOCK
-overrides:
-  allow: ["npm:laps@1.0.1"]   # let a fresh critical fix through
-  block: []                    # incident response: kill a known-bad release
+server:
+  addr: ":8080"
+  statusEnabled: false          # /status is 404 unless true
+cache:
+  vulnTTL: 6h                   # re-query OSV after this
+  metaTTL: 0                    # re-fetch found metadata after this; 0 = forever
+  metaNotFoundRefresh: 30m      # re-check a not-yet-known version after this
+  artifactMaxBytes: 40GiB
+policy:
+  license:    { allow: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC], block: [GPL-3.0, AGPL-3.0], warnOnUnknown: true }
+  releaseAge: { minDays: 14, warnOnly: false, blockOnUnknown: false }
+  cve:        { maxSeverity: HIGH, warnOnly: false, fetchSeverity: true }
+  failOpen:   false             # if deps.dev/OSV are unreachable, BLOCK
+  overrides:
+    allow: ["npm:laps@1.0.1"]   # let a fresh critical fix through
+    block: []                   # incident response: kill a known-bad release
 ```
 
-**Decision ladder:** `allow < warn < block`; checks only escalate and all
-reasons accumulate. Overrides are evaluated first (block beats allow).
+**Env overrides.** Any scalar field can be overridden by an environment variable
+named **`COOLDEPS_<SECTION>_<FIELD>`** (uppercased), so deployments don't have to
+template the file. Precedence is **defaults < file < env**. Examples:
 
-### Configuration (env)
+```sh
+COOLDEPS_SERVER_ADDR=:9000
+COOLDEPS_CACHE_METATTL=720h
+COOLDEPS_POLICY_CVE_MAXSEVERITY=CRITICAL
+COOLDEPS_POLICY_FAILOPEN=true
+```
 
-| Var | Default | Meaning |
-|-----|---------|---------|
-| `ADDR` | `:8080` | listen address |
-| `NPM_UPSTREAM` | `https://registry.npmjs.org` | npm upstream |
-| `PYPI_UPSTREAM` | `https://pypi.org` | PyPI upstream |
-| `GO_UPSTREAM` | `https://proxy.golang.org` | Go module proxy upstream |
-| `DATA_DIR` | `/data` | cache root (metadata DB + artifacts) |
-| `POLICY_PATH` | _(unset → built-in defaults)_ | policy YAML path |
-| `CACHE_ARTIFACTS` | `true` | enable disk artifact cache |
-| `ARTIFACT_MAX_BYTES` | `40GiB` | LRU cap (accepts `GiB`/`MB`/raw bytes) |
-| `COOLDEPS_PUBLIC_URL` | _(derived from request)_ | base used to rewrite npm tarball URLs |
-| `STATUS_ENABLED` | `false` | expose the `/status` endpoint; off by default (returns 404) since it reveals the build version and traffic counters |
-| `VULN_TTL` | `6h` | OSV result cache TTL |
-| `FETCH_CONCURRENCY` | `8` | per-package fetch parallelism |
-| `LOG_LEVEL` | `info` | `debug`/`info`/`warn`/`error` |
+List fields (`policy.license.allow/block`, `policy.overrides.*`) are file-only.
+
+**Decision ladder:** `allow < warn < block`; checks only escalate and all reasons
+accumulate. Overrides are evaluated first (block beats allow).
+
+Config is validated at startup: a malformed value (`COOLDEPS_CACHE_VULNTTL=6hours`)
+or a semantically-invalid one (a non-`http(s)` upstream, a bad `addr`,
+`fetchConcurrency < 1`, an unknown YAML key) makes the process **log every problem
+and exit non-zero** rather than silently using a default.
+
+> **Porting to another language?** [`docs/config-schema.md`](docs/config-schema.md)
+> is the normative, language-agnostic spec (sections, value grammars, the env
+> override convention, validation, decision & freshness semantics, a conformance
+> checklist, and a JSON Schema) so another implementation can be bit-for-bit
+> compatible.
 
 ### Caching (three tiers)
 
-- **Metadata** (release date, license) — immutable per version, kept forever.
-- **Vuln results** — `~6h` TTL so new CVEs are picked up.
+- **Metadata** (release date, license) — kept forever by default (a published
+  version's release date never changes; the cooldown verdict is recomputed each
+  request from `now`, so a version "ages in" with no re-fetch). A version
+  deps.dev doesn't know yet is re-checked every `cache.metaNotFoundRefresh`; set
+  `cache.metaTTL` to also refresh found rows for license drift.
+- **Vuln results** — `cache.vulnTTL` (default `~6h`) so new CVEs are picked up.
 - **Artifacts** — on disk, sharded by URL hash, **LRU-capped** (evicts at 80% → 70%).
 
 First-request-pays: once a version is evaluated, every later client gets the
@@ -204,8 +226,8 @@ response header (or `/status`, when enabled).
 - `/go/…`   — Go module (GOPROXY) gate
 - `/healthz` — liveness
 - `/status` — JSON request counters per backend + build version. **Disabled by
-  default** (404); set `STATUS_ENABLED=true` to expose it. `GET`/`HEAD`/`OPTIONS`
-  only.
+  default** (404); set `server.statusEnabled: true` (or
+  `COOLDEPS_SERVER_STATUSENABLED=true`) to expose it. `GET`/`HEAD`/`OPTIONS` only.
 
 ---
 

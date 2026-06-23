@@ -237,3 +237,27 @@ func TestWarnOnlyCooldownDoesNotBlock(t *testing.T) {
 		t.Fatalf("warnOnly cooldown should warn not block, got %s", v.Decision)
 	}
 }
+
+func TestCVEDisabledWhenMaxSeverityEmpty(t *testing.T) {
+	p := Default()
+	p.CVE.MaxSeverity = "" // disable CVE gating entirely
+	e := NewEngine(p)
+	v := e.Evaluate(metaAt("pkg", "1.0.0", "MIT", 30),
+		[]model.Vuln{{ID: "GHSA-x", Severity: model.SeverityCritical}}, refNow)
+	if v.Decision != model.Allow {
+		t.Fatalf("maxSeverity=\"\" should ignore even a CRITICAL vuln, got %s (%+v)", v.Decision, v.Reasons)
+	}
+}
+
+func TestLicenseBlocklistOnly(t *testing.T) {
+	p := Default()
+	p.License.Allow = nil // empty allow => allow anything not blocked
+	p.License.Block = []string{"GPL-3.0"}
+	e := NewEngine(p)
+	if d := e.Evaluate(metaAt("pkg", "1.0.0", "GPL-3.0", 30), nil, refNow).Decision; d != model.Block {
+		t.Fatalf("blocked license should block, got %s", d)
+	}
+	if d := e.Evaluate(metaAt("pkg", "2.0.0", "WTFPL", 30), nil, refNow).Decision; d != model.Allow {
+		t.Fatalf("non-blocked license should allow with empty allowlist, got %s", d)
+	}
+}

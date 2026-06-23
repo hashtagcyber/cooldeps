@@ -34,6 +34,7 @@ type Evaluator struct {
 
 	vulnTTL         time.Duration
 	notFoundRefresh time.Duration // re-query deps.dev for a cached "unknown age" after this
+	metaTTL         time.Duration // re-fetch found metadata after this (license drift); 0 => never
 	fetchConc       int           // bounded concurrency for per-version fetches
 
 	now func() time.Time
@@ -43,6 +44,7 @@ type Evaluator struct {
 type Config struct {
 	VulnTTL          time.Duration
 	NotFoundRefresh  time.Duration
+	MetaTTL          time.Duration // 0 => found metadata is cached forever (publish date is immutable)
 	FetchConcurrency int
 	Now              func() time.Time
 }
@@ -61,9 +63,11 @@ func New(engine *policy.Engine, meta metaProvider, vuln vulnProvider, db *cache.
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	// MetaTTL is deliberately NOT defaulted: 0 means "cache found metadata
+	// forever" (the publish date is immutable; only license could drift).
 	return &Evaluator{
 		engine: engine, meta: meta, osv: vuln, db: db,
-		vulnTTL: cfg.VulnTTL, notFoundRefresh: cfg.NotFoundRefresh,
+		vulnTTL: cfg.VulnTTL, notFoundRefresh: cfg.NotFoundRefresh, metaTTL: cfg.MetaTTL,
 		fetchConc: cfg.FetchConcurrency, now: cfg.Now,
 	}
 }
@@ -93,6 +97,11 @@ func (e *Evaluator) EvaluateMany(ctx context.Context, eco model.Ecosystem, name 
 
 	// 3) Decide.
 	for _, v := range versions {
+		// metaErr (deps.dev down) or vulnErr (OSV QueryBatch down) means we could
+		// not fully evaluate this version, so the whole verdict goes degraded —
+		// fail-closed by default (failOpen=false). Note this is deliberately
+		// stricter than a single severity-lookup blip, which stays in the normal
+		// path as a fail-safe Unknown rather than setting vulnErr.
 		if metaErr[v] || vulnErr[v] {
 			// Honour operator overrides even when the metadata APIs are down: an
 			// emergency allow must still let its version through, and an incident
@@ -114,19 +123,33 @@ func (e *Evaluator) fillMetadata(ctx context.Context, eco model.Ecosystem, name 
 	var (
 		mu      sync.Mutex
 		toFetch []string
+		// fallback holds stale-but-valid "found" rows scheduled for a META_TTL
+		// refresh: if that refresh fails (deps.dev down) we serve the stale row
+		// rather than degrade, since its publish date can never change.
+		fallback = map[string]model.VersionMeta{}
 	)
 	for _, v := range versions {
 		if m, found, ok := e.db.GetMeta(eco, name, v); ok {
-			// A cached "found" row is immutable — trust it forever. A cached
-			// "not found" (unknown age) is refreshed periodically, since a
-			// just-published version eventually gains a release date upstream.
 			if found {
-				metas[v] = m
-				continue
-			}
-			if at, ok2 := e.db.MetaFetchedAt(eco, name, v); ok2 && now.Sub(at) < e.notFoundRefresh {
-				metas[v] = m
-				continue
+				// A found row's publish date is immutable, so trust it forever
+				// unless META_TTL is set — then refresh past the TTL to pick up a
+				// license correction, keeping the stale row as an outage fallback.
+				if e.metaTTL <= 0 {
+					metas[v] = m
+					continue
+				}
+				if at, ok2 := e.db.MetaFetchedAt(eco, name, v); ok2 && now.Sub(at) < e.metaTTL {
+					metas[v] = m
+					continue
+				}
+				fallback[v] = m
+			} else {
+				// A cached "not found" (unknown age) is refreshed periodically,
+				// since a just-published version eventually gains a release date.
+				if at, ok2 := e.db.MetaFetchedAt(eco, name, v); ok2 && now.Sub(at) < e.notFoundRefresh {
+					metas[v] = m
+					continue
+				}
 			}
 		}
 		toFetch = append(toFetch, v)
@@ -137,6 +160,10 @@ func (e *Evaluator) fillMetadata(ctx context.Context, eco model.Ecosystem, name 
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
+			if fb, ok := fallback[v]; ok {
+				metas[v] = fb // stale found row beats degrading on a transient outage
+				return
+			}
 			metaErr[v] = true
 			return
 		}

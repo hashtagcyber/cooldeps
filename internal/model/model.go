@@ -1,5 +1,5 @@
 // Package model holds the small, dependency-free types shared across the
-// cooldown proxy: ecosystems, per-version metadata, vulnerabilities, and the
+// cooldeps proxy: ecosystems, per-version metadata, vulnerabilities, and the
 // allow/warn/block verdict the policy engine produces. Keeping these here lets
 // the policy engine stay pure (no I/O, no registry knowledge) while sources,
 // caches, and backends all speak the same vocabulary.
