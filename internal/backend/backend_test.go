@@ -174,10 +174,10 @@ func TestParseTarballPathFailSafeGates(t *testing.T) {
 
 func TestPublicBaseIgnoresSpoofedForwardedHost(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/lodash", nil)
-	r.Host = "cooldown.dev.cobl.io"
+	r.Host = "cooldeps.dev.cobl.io"
 	r.Header.Set("X-Forwarded-Host", "evil.example.com")
 	r.Header.Set("X-Forwarded-Proto", "https")
-	if got := publicBase(r, ""); got != "https://cooldown.dev.cobl.io" {
+	if got := publicBase(r, ""); got != "https://cooldeps.dev.cobl.io" {
 		t.Fatalf("publicBase must ignore X-Forwarded-Host, got %q", got)
 	}
 	// Explicit override always wins.
@@ -204,7 +204,7 @@ func TestNPMRewritesPackumentTarballURLs(t *testing.T) {
 
 	b := newNPMTest(t, upstream.URL, &fakeGate{}, false)
 	req := httptest.NewRequest(http.MethodGet, "/lodash", nil)
-	req.Host = "cooldown.dev.cobl.io"
+	req.Host = "cooldeps.dev.cobl.io"
 	req.Header.Set("X-Forwarded-Proto", "https")
 	rec := httptest.NewRecorder()
 	b.ServeHTTP(rec, req)
@@ -214,7 +214,7 @@ func TestNPMRewritesPackumentTarballURLs(t *testing.T) {
 		t.Fatalf("bad json: %v", err)
 	}
 	got := doc["versions"].(map[string]any)["4.17.21"].(map[string]any)["dist"].(map[string]any)["tarball"].(string)
-	want := "https://cooldown.dev.cobl.io/npm/lodash/-/lodash-4.17.21.tgz"
+	want := "https://cooldeps.dev.cobl.io/npm/lodash/-/lodash-4.17.21.tgz"
 	if got != want {
 		t.Fatalf("tarball not rewritten:\n got=%s\nwant=%s", got, want)
 	}

@@ -19,12 +19,11 @@
 #
 # Usage:
 #   COOLDEPS_HOST=https://my-proxy.example.com ./bootstrap.sh   # your instance
-#   ./bootstrap.sh                 # uses the COOLDEPS_HOST default below
-#   ./bootstrap.sh --revert        # undo
+#   ./bootstrap.sh --revert        # undo (no COOLDEPS_HOST needed)
 #
 set -eu
 
-HOST="${COOLDEPS_HOST:-https://cooldown.dev.cobl.io}"
+HOST="${COOLDEPS_HOST:-}"        # the cooldeps proxy URL; required (except --revert)
 NPM_REGISTRY="${HOST}/npm/"      # npm convention keeps the trailing slash
 NPM_REGISTRY_BARE="${HOST}/npm"  # yarn Berry wants no trailing slash
 PIP_INDEX="${HOST}/pypi/simple"
@@ -116,6 +115,12 @@ if [ "${1:-}" = "--revert" ]; then
   done
   echo "Done. Open a new shell to drop the env vars."
   exit 0
+fi
+
+if [ -z "$HOST" ]; then
+  echo "error: set COOLDEPS_HOST to your cooldeps proxy URL, e.g." >&2
+  echo "  COOLDEPS_HOST=https://cooldeps.example.com $0" >&2
+  exit 2
 fi
 
 echo "Configuring package managers to use cooldeps at ${HOST}"

@@ -181,3 +181,35 @@ func TestValidate(t *testing.T) {
 		t.Errorf("0 bytes with cache off should be valid: %v", err)
 	}
 }
+
+func TestParseBytesGrammar(t *testing.T) {
+	cases := map[string]int64{
+		"1024": 1024, "40GiB": 40 << 30, "512MB": 512 * 1000 * 1000,
+		"1.5KiB": 1536, "2GB": 2 * 1000 * 1000 * 1000,
+	}
+	for in, want := range cases {
+		got, err := parseBytes(in)
+		if err != nil || got != want {
+			t.Errorf("parseBytes(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	if _, err := parseBytes("lots"); err == nil {
+		t.Error(`parseBytes("lots") should error`)
+	}
+}
+
+func TestEnvBytesAndDurationParseLikeFile(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("COOLDEPS_CACHE_ARTIFACTMAXBYTES", "1GiB")
+	t.Setenv("COOLDEPS_CACHE_METANOTFOUNDREFRESH", "45m")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if int64(c.Cache.ArtifactMaxBytes) != 1<<30 {
+		t.Fatalf("env Bytes parse: got %d", int64(c.Cache.ArtifactMaxBytes))
+	}
+	if c.Cache.MetaNotFoundRefresh.Std() != 45*time.Minute {
+		t.Fatalf("env Duration parse: got %s", c.Cache.MetaNotFoundRefresh.Std())
+	}
+}

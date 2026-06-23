@@ -12,7 +12,7 @@ import (
 )
 
 func testClient(srv *httptest.Server) *Client {
-	h := httpx.New("cooldown-test")
+	h := httpx.New("cooldeps-test")
 	h.BaseDelay = 0
 	return New(h, srv.URL)
 }
@@ -29,7 +29,7 @@ func TestQueryBatchAlignsResults(t *testing.T) {
 		if len(req.Queries) > 0 {
 			resp.Results[0] = batchResult{Vulns: []batchVuln{{ID: "GHSA-aaaa"}}}
 		}
-		// OSV uses "PyPI" casing — assert we send it.
+		// Assert the ecosystem string is passed through to OSV verbatim.
 		if req.Queries[0].Package.Ecosystem != "npm" {
 			t.Errorf("expected npm ecosystem, got %q", req.Queries[0].Package.Ecosystem)
 		}

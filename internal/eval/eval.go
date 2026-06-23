@@ -97,6 +97,11 @@ func (e *Evaluator) EvaluateMany(ctx context.Context, eco model.Ecosystem, name 
 
 	// 3) Decide.
 	for _, v := range versions {
+		// metaErr (deps.dev down) or vulnErr (OSV QueryBatch down) means we could
+		// not fully evaluate this version, so the whole verdict goes degraded —
+		// fail-closed by default (failOpen=false). Note this is deliberately
+		// stricter than a single severity-lookup blip, which stays in the normal
+		// path as a fail-safe Unknown rather than setting vulnErr.
 		if metaErr[v] || vulnErr[v] {
 			// Honour operator overrides even when the metadata APIs are down: an
 			// emergency allow must still let its version through, and an incident

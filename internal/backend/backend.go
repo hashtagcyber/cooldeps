@@ -23,7 +23,8 @@ type Gate interface {
 }
 
 // Verdict header names. The trust token (X-Cooldeps-Trust) is reserved for the
-// post-MVP upstream-chaining design; the MVP only emits the verdict.
+// post-MVP upstream-chaining design; the MVP emits the verdict and reasons (plus
+// X-Cooldeps-Cache on cacheable artifact responses).
 const (
 	headerVerdict = "X-Cooldeps-Verdict"
 	headerReasons = "X-Cooldeps-Reasons"

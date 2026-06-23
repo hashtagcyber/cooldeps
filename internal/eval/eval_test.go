@@ -278,3 +278,37 @@ func TestMetaTTLOutageServesStale(t *testing.T) {
 		t.Fatalf("outage past MetaTTL should serve stale found meta (allow), got %s (%+v)", got.Decision, got.Reasons)
 	}
 }
+
+// A version deps.dev doesn't know yet is cached as "not found" and re-checked
+// only after NotFoundRefresh — at which point a now-published version is picked up.
+func TestNotFoundRefresh(t *testing.T) {
+	clock := now
+	m := &fakeMeta{results: map[string]model.VersionMeta{}, found: map[string]bool{}}
+	e := newEvalCfg(t, policy.Default(), m, &fakeVuln{}, Config{Now: func() time.Time { return clock }})
+
+	// Unknown upstream => cached not-found; unknown release date warns.
+	if v := e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0"); v.Decision != model.Warn {
+		t.Fatalf("unknown-age version should warn, got %s", v.Decision)
+	}
+	if got := atomic.LoadInt32(&m.calls); got != 1 {
+		t.Fatalf("want 1 fetch, got %d", got)
+	}
+
+	// Within the refresh window: served from the not-found cache, no refetch.
+	clock = now.Add(10 * time.Minute)
+	e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0")
+	if got := atomic.LoadInt32(&m.calls); got != 1 {
+		t.Fatalf("within NotFoundRefresh should not refetch, got %d", got)
+	}
+
+	// Past the window and now published upstream: refetch and allow.
+	clock = now.Add(31 * time.Minute)
+	m.results["1.0.0"] = aged(30, "MIT")
+	m.found["1.0.0"] = true
+	if v := e.Evaluate(context.Background(), model.NPM, "pkg", "1.0.0"); v.Decision != model.Allow {
+		t.Fatalf("now-published clean version should allow, got %s (%+v)", v.Decision, v.Reasons)
+	}
+	if got := atomic.LoadInt32(&m.calls); got != 2 {
+		t.Fatalf("past NotFoundRefresh should refetch once, got %d", got)
+	}
+}
