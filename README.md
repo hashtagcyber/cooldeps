@@ -187,6 +187,12 @@ reasons accumulate. Overrides are evaluated first (block beats allow).
 | `FETCH_CONCURRENCY` | `8` | per-package fetch parallelism |
 | `LOG_LEVEL` | `info` | `debug`/`info`/`warn`/`error` |
 
+Config is validated at startup: a malformed value (e.g. `FETCH_CONCURRENCY=abc`,
+`VULN_TTL=6hours`) or a semantically-invalid one (a non-`http(s)` upstream, a
+bad `ADDR`, `FETCH_CONCURRENCY < 1`) makes the process **log every problem and
+exit non-zero** rather than silently falling back to a default — the same
+fail-loud posture as the policy loader.
+
 ### Caching (three tiers)
 
 - **Metadata** (release date, license) — immutable per version, kept forever.

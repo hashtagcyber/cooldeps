@@ -29,8 +29,12 @@ import (
 var version = "dev"
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
 	log := newLogger(cfg.LogLevel)
+	if err != nil {
+		log.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
 
 	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "err", err)
