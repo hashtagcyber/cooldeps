@@ -139,6 +139,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          # Only the cross-compiled binaries are release assets. Scoping to
+          # binary-* excludes the *.dockerbuild build record that
+          # docker/build-push-action uploads automatically.
+          pattern: binary-*
           path: dist
           merge-multiple: true
       - name: Create release
