@@ -164,6 +164,7 @@ func applyEnv(c *Config, l *loader) {
 	l.str(&p.CVE.MaxSeverity, "COOLDEPS_POLICY_CVE_MAXSEVERITY")
 	l.boolean(&p.CVE.WarnOnly, "COOLDEPS_POLICY_CVE_WARNONLY")
 	l.boolean(&p.CVE.FetchSeverity, "COOLDEPS_POLICY_CVE_FETCHSEVERITY")
+	l.boolean(&p.CVE.BlockUnknown, "COOLDEPS_POLICY_CVE_BLOCKUNKNOWN")
 }
 
 // Validate catches semantically-bad configuration before the server starts.

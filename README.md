@@ -171,7 +171,7 @@ cache:
 policy:
   license:    { allow: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC], block: [GPL-3.0, AGPL-3.0], warnOnUnknown: true }
   releaseAge: { minDays: 14, warnOnly: false, blockOnUnknown: false }
-  cve:        { maxSeverity: HIGH, warnOnly: false, fetchSeverity: true }
+  cve:        { maxSeverity: HIGH, warnOnly: false, fetchSeverity: true, blockUnknown: true }
   failOpen:   false             # if deps.dev/OSV are unreachable, BLOCK
   overrides:
     allow: ["npm:laps@1.0.1"]   # let a fresh critical fix through

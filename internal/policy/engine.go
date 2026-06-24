@@ -180,7 +180,15 @@ func (e *Engine) checkCVE(vulns []model.Vuln) []model.Reason {
 	}
 	var offending []model.Vuln
 	for _, vln := range vulns {
-		if vln.Severity.AtLeast(e.maxSeverity) {
+		// An unscored advisory (Unknown) is governed by blockUnknown, not by the
+		// band comparison; a scored advisory offends iff it meets maxSeverity.
+		var offends bool
+		if vln.Severity == model.SeverityUnknown {
+			offends = e.policy.CVE.BlockUnknown
+		} else {
+			offends = vln.Severity.AtLeast(e.maxSeverity)
+		}
+		if offends {
 			offending = append(offending, vln)
 		}
 	}
@@ -193,8 +201,11 @@ func (e *Engine) checkCVE(vulns []model.Vuln) []model.Reason {
 	}
 	reasons := make([]model.Reason, 0, len(offending))
 	for _, vln := range offending {
-		reasons = append(reasons, model.Reason{Check: "cve", Decision: dec,
-			Message: fmt.Sprintf("%s (severity %s) >= maxSeverity %s", vln.ID, vln.Severity, e.maxSeverity)})
+		msg := fmt.Sprintf("%s (severity %s) >= maxSeverity %s", vln.ID, vln.Severity, e.maxSeverity)
+		if vln.Severity == model.SeverityUnknown {
+			msg = fmt.Sprintf("%s (severity unknown) blocked by cve.blockUnknown", vln.ID)
+		}
+		reasons = append(reasons, model.Reason{Check: "cve", Decision: dec, Message: msg})
 	}
 	return reasons
 }

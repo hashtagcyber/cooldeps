@@ -22,6 +22,7 @@ var envKeys = []string{
 	"COOLDEPS_POLICY_RELEASEAGE_MINDAYS", "COOLDEPS_POLICY_RELEASEAGE_WARNONLY",
 	"COOLDEPS_POLICY_RELEASEAGE_BLOCKONUNKNOWN", "COOLDEPS_POLICY_CVE_MAXSEVERITY",
 	"COOLDEPS_POLICY_CVE_WARNONLY", "COOLDEPS_POLICY_CVE_FETCHSEVERITY",
+	"COOLDEPS_POLICY_CVE_BLOCKUNKNOWN",
 }
 
 func clearEnv(t *testing.T) {
@@ -211,5 +212,28 @@ func TestEnvBytesAndDurationParseLikeFile(t *testing.T) {
 	}
 	if c.Cache.MetaNotFoundRefresh.Std() != 45*time.Minute {
 		t.Fatalf("env Duration parse: got %s", c.Cache.MetaNotFoundRefresh.Std())
+	}
+}
+
+func TestCVEBlockUnknownDefaultAndOverride(t *testing.T) {
+	// Backward compat: a cve: block that omits blockUnknown keeps the default true.
+	clearEnv(t)
+	writeConfig(t, "policy:\n  cve:\n    maxSeverity: HIGH\n")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !c.Policy.CVE.BlockUnknown {
+		t.Fatal("omitting cve.blockUnknown must preserve the default (true)")
+	}
+
+	// Env override flips it.
+	t.Setenv("COOLDEPS_POLICY_CVE_BLOCKUNKNOWN", "false")
+	c2, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c2.Policy.CVE.BlockUnknown {
+		t.Fatal("COOLDEPS_POLICY_CVE_BLOCKUNKNOWN=false should disable blockUnknown")
 	}
 }
