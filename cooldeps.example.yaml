@@ -43,6 +43,7 @@ policy:
     maxSeverity: HIGH                    # COOLDEPS_POLICY_CVE_MAXSEVERITY — NONE|LOW|MEDIUM|HIGH|CRITICAL; "" disables CVE checks
     warnOnly: false                      # COOLDEPS_POLICY_CVE_WARNONLY
     fetchSeverity: true                  # COOLDEPS_POLICY_CVE_FETCHSEVERITY
+    blockUnknown: true                   # COOLDEPS_POLICY_CVE_BLOCKUNKNOWN — false => unscored advisories don't block (only confirmed bands >= maxSeverity do)
   failOpen: false                        # COOLDEPS_POLICY_FAILOPEN — APIs unreachable => false: BLOCK, true: WARN/allow
   # Override pins force a decision regardless of the checks above (file-only —
   # not settable via env). Forms: "ecosystem:name@version", "ecosystem:name",

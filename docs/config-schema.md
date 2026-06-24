@@ -78,6 +78,7 @@ policy:
     maxSeverity: HIGH          # block when a vuln >= this band; "" disables CVE checks
     warnOnly: false            # true => warn instead of block
     fetchSeverity: true        # resolve CVSS/GHSA bands for advisories with hits
+    blockUnknown: true         # false => an unscored (Unknown) advisory does not block
   failOpen: false              # external APIs unreachable => false: BLOCK, true: WARN/allow
   overrides:
     allow: []                  # pin exact packages to ALLOW (bypass the gate)
@@ -95,6 +96,7 @@ policy:
 | `cve.maxSeverity` | enum | `HIGH` | `NONE`/`LOW`/`MEDIUM`/`HIGH`/`CRITICAL` (case-insensitive; `MODERATE`=`MEDIUM`). **`""` disables CVE checks** (and skips OSV lookups). |
 | `cve.warnOnly` | boolean | `false` | `true` ⇒ an offending CVE warns instead of blocks. |
 | `cve.fetchSeverity` | boolean | `true` | `false` ⇒ skip CVSS resolution; every advisory counts as `Unknown` (fail-safe, §4.7). |
+| `cve.blockUnknown` | boolean | `true` | `false` ⇒ an `Unknown`-severity advisory does **not** block; only confirmed bands `>= maxSeverity` do. `true` keeps the §4.7 fail-safe. |
 | `failOpen` | boolean | `false` | Behavior when deps.dev/OSV are unreachable. §7.3. |
 | `overrides.allow` | pin[] | `[]` | Pins forced to ALLOW. §6. |
 | `overrides.block` | pin[] | `[]` | Pins forced to BLOCK. §6. |
@@ -150,6 +152,7 @@ COOLDEPS_SERVER_PYPIUPSTREAM    COOLDEPS_CACHE_VULNTTL             COOLDEPS_POLI
 COOLDEPS_SERVER_GOUPSTREAM      COOLDEPS_CACHE_METATTL             COOLDEPS_POLICY_CVE_MAXSEVERITY
 COOLDEPS_SERVER_PUBLICURL       COOLDEPS_CACHE_METANOTFOUNDREFRESH COOLDEPS_POLICY_CVE_WARNONLY
                                 COOLDEPS_CACHE_FETCHCONCURRENCY    COOLDEPS_POLICY_CVE_FETCHSEVERITY
+                                                                   COOLDEPS_POLICY_CVE_BLOCKUNKNOWN
 ```
 
 > A port MAY derive these names mechanically from its config struct rather than
@@ -200,7 +203,9 @@ simplified evaluator, not a full SPDX parser; match it for single ids, `A OR B`,
 Ordered, worst-last: `NONE` < `LOW` < `MEDIUM` < `HIGH` < `CRITICAL` < **`Unknown`**.
 Parsed case-insensitively; `MODERATE` = `MEDIUM`. Any unrecognized value (incl. an
 empty severity on a *vuln record*) is `Unknown`, which sorts **above CRITICAL** so
-an unscored advisory is always at least as bad as the threshold (fail-safe).
+an unscored advisory is always at least as bad as the threshold (fail-safe). This
+fail-safe applies when `cve.blockUnknown: true` (the default); `false` excludes
+`Unknown` advisories from the threshold comparison entirely (§7.2).
 
 ---
 
@@ -266,7 +271,9 @@ decision is the **maximum** and **all** reasons accumulate.
   license in `block` ⇒ block; with a non-empty `allow`, anything not in it ⇒ block;
   with an empty `allow`, anything not blocked passes.
 - **cve**: skipped if `maxSeverity == ""`. Else any advisory `severity AtLeast
-  maxSeverity` ⇒ block (warn if `warnOnly`). `Unknown` severity counts as offending.
+  maxSeverity` ⇒ block (warn if `warnOnly`). An `Unknown` severity counts as
+  offending **iff `cve.blockUnknown` (default true)**; when `false`, `Unknown`
+  advisories are ignored and only confirmed bands `>= maxSeverity` block.
 
 > **Verdicts are not cached — only raw metadata is.** The releaseAge comparison
 > uses `now` at evaluation, so a too-fresh version becomes allowed automatically
@@ -377,7 +384,8 @@ Draft 2020-12. Covers structure, types, and enums; the cross-field semantics in
               "enum": ["", "NONE", "LOW", "MEDIUM", "MODERATE", "HIGH", "CRITICAL"]
             },
             "warnOnly": { "type": "boolean" },
-            "fetchSeverity": { "type": "boolean" }
+            "fetchSeverity": { "type": "boolean" },
+            "blockUnknown": { "type": "boolean" }
           }
         },
         "failOpen": { "type": "boolean" },

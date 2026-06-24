@@ -37,6 +37,10 @@ type CVEPolicy struct {
 	MaxSeverity   string `yaml:"maxSeverity"` // NONE|LOW|MEDIUM|HIGH|CRITICAL
 	WarnOnly      bool   `yaml:"warnOnly"`
 	FetchSeverity bool   `yaml:"fetchSeverity"`
+	// BlockUnknown decides what an unscored advisory (severity Unknown) means:
+	// true (default) keeps the fail-safe (Unknown blocks); false lets it pass so
+	// only confirmed bands >= MaxSeverity block.
+	BlockUnknown bool `yaml:"blockUnknown"`
 }
 
 // Overrides pin specific packages/versions to a decision regardless of the
@@ -58,7 +62,7 @@ func Default() Policy {
 			WarnOnUnknown: true,
 		},
 		ReleaseAge: ReleaseAgePolicy{MinDays: 14, WarnOnly: false, BlockOnUnknown: false},
-		CVE:        CVEPolicy{MaxSeverity: "HIGH", WarnOnly: false, FetchSeverity: true},
+		CVE:        CVEPolicy{MaxSeverity: "HIGH", WarnOnly: false, FetchSeverity: true, BlockUnknown: true},
 		FailOpen:   false,
 	}
 	return p

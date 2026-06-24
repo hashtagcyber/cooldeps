@@ -261,3 +261,42 @@ func TestLicenseBlocklistOnly(t *testing.T) {
 		t.Fatalf("non-blocked license should allow with empty allowlist, got %s", d)
 	}
 }
+
+func TestCVEBlockUnknownDefaultBlocks(t *testing.T) {
+	e := NewEngine(Default()) // BlockUnknown defaults true
+	v := e.Evaluate(metaAt("pkg", "1.0.0", "MIT", 30),
+		[]model.Vuln{{ID: "GHSA-x", Severity: model.SeverityUnknown}}, refNow)
+	if v.Decision != model.Block {
+		t.Fatalf("default blockUnknown should block an unscored advisory, got %s (%+v)", v.Decision, v.Reasons)
+	}
+}
+
+func TestCVEBlockUnknownFalsePassesUnscored(t *testing.T) {
+	p := Default()
+	p.CVE.BlockUnknown = false
+	e := NewEngine(p)
+
+	// An Unknown-severity advisory no longer blocks...
+	if d := e.Evaluate(metaAt("pkg", "1.0.0", "MIT", 30),
+		[]model.Vuln{{ID: "PYSEC-x", Severity: model.SeverityUnknown}}, refNow).Decision; d != model.Allow {
+		t.Fatalf("blockUnknown=false should let an unscored advisory pass, got %s", d)
+	}
+	// ...but a confirmed band >= maxSeverity (HIGH) still blocks.
+	if d := e.Evaluate(metaAt("pkg", "1.0.0", "MIT", 30),
+		[]model.Vuln{{ID: "GHSA-y", Severity: model.SeverityHigh}}, refNow).Decision; d != model.Block {
+		t.Fatalf("blockUnknown=false must still block a scored HIGH vuln, got %s", d)
+	}
+	// A mix: the scored one blocks, the unscored one is ignored.
+	v := e.Evaluate(metaAt("pkg", "1.0.0", "MIT", 30), []model.Vuln{
+		{ID: "PYSEC-x", Severity: model.SeverityUnknown},
+		{ID: "GHSA-y", Severity: model.SeverityHigh},
+	}, refNow)
+	if v.Decision != model.Block {
+		t.Fatalf("mixed set should block on the scored HIGH, got %s", v.Decision)
+	}
+	for _, r := range v.Reasons {
+		if r.Check == "cve" && r.Message == "PYSEC-x (severity unknown) blocked by cve.blockUnknown" {
+			t.Fatalf("unscored advisory should not be reported when blockUnknown=false")
+		}
+	}
+}
